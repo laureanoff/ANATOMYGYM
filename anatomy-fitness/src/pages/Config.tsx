@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Plus, Trash2, Upload, RotateCcw, X } from 'lucide-react'
+import { Plus, Trash2, Upload, RotateCcw, X, KeyRound, LogOut } from 'lucide-react'
 import { useStore } from '../data/store'
 import type { Settings } from '../data/types'
 import { uid, REMOTE } from '../lib/format'
+import { local, MIN_PASSWORD } from '../lib/auth'
 import { Importer } from '../components/Importer'
 import { Button, Card, Confirm, Field, IconButton, PageHeader } from '../components/ui'
 
@@ -64,6 +65,7 @@ export default function Config() {
           </li>)}</ul>
         </Card>
         {([['methods', 'Medios de pago'], ['expenseCategories', 'Categorías de gastos'], ['incomeCategories', 'Categorías de ingresos']] as [ListKey, string][]).map(([k, title]) => <Card key={k} title={title}><Chips items={s[k]} onChange={(v) => set({ [k]: v })} /></Card>)}
+        <Security />
         <Importer />
         <Card title="Preferencias">
           <Toggle k="splitPersonal" label="Separar gastos personales" hint="Permite marcar cada gasto como del gimnasio o personal." />
@@ -84,5 +86,36 @@ function Chips({ items, onChange }: { items: string[]; onChange: (v: string[]) =
       <div className="flex flex-wrap gap-2">{items.map((i) => <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-soft py-1 pl-3 pr-1.5 font-medium">{i}<button type="button" aria-label={`Quitar ${i}`} className="rounded-full p-0.5 hover:bg-line" onClick={() => onChange(items.filter((x) => x !== i))}><X size={13} /></button></span>)}</div>
       <form onSubmit={add} className="mt-3 flex gap-2"><input className="input" aria-label="Agregar opción" placeholder="Agregar opción" value={v} onChange={(e) => setV(e.target.value)} /><Button variant="ghost" type="submit">Agregar</Button></form>
     </>
+  )
+}
+
+function Security() {
+  const { changePassword, signOut, toast } = useStore()
+  const empty = { old: '', next: '', again: '' }
+  const [f, setF] = useState(empty)
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setError('')
+    if (f.next !== f.again) return setError('Las contraseñas nuevas no coinciden.')
+    setBusy(true)
+    const problem = await changePassword(f.old, f.next).catch(() => 'No se pudo cambiar la contraseña.')
+    setBusy(false)
+    if (problem) return setError(problem)
+    setF(empty); toast('Contraseña cambiada')
+  }
+  const input = (k: keyof typeof empty, label: string, auto: string) => <Field label={label}><input className="input" type="password" required autoComplete={auto} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>
+  return (
+    <Card title="Acceso y contraseña" action={<Button variant="ghost" icon={LogOut} onClick={signOut}>Cerrar sesión</Button>}>
+      <p className="mb-3 text-mute">Usuario: <b className="text-ink">PROFE</b> o <b className="text-ink">ADMIN</b>.</p>
+      {!REMOTE && local.isDefault() && <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 font-medium text-brand">Estás usando la contraseña inicial. Cambiala.</p>}
+      <form onSubmit={submit} className="space-y-3">
+        {input('old', 'Contraseña actual', 'current-password')}
+        {input('next', `Contraseña nueva (mínimo ${MIN_PASSWORD})`, 'new-password')}
+        {input('again', 'Repetir contraseña nueva', 'new-password')}
+        {error && <p role="alert" className="font-medium text-brand">{error}</p>}
+        <Button type="submit" icon={KeyRound} disabled={busy}>{busy ? 'Cambiando…' : 'Cambiar contraseña'}</Button>
+      </form>
+      {!REMOTE && <p className="mt-3 text-xs text-mute">Mientras no esté conectada la base de datos, la contraseña vale solo para este navegador y no protege como un servidor.</p>}
+    </Card>
   )
 }

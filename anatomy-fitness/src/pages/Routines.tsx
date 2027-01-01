@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, FileDown, Pencil, Copy, Trash2, ArrowUp, ArrowDown, X, Users, MessageCircle, Dumbbell } from 'lucide-react'
+import { Plus, FileDown, Pencil, Copy, Trash2, ArrowUp, ArrowDown, X, Users, MessageCircle, Dumbbell, Play } from 'lucide-react'
 import { useStore } from '../data/store'
 import { EXERCISES, MUSCLES, type Exercise, type Muscle, type Level } from '../data/exercises'
 import type { Routine, RoutineItem } from '../data/routines'
@@ -7,6 +7,7 @@ import { norm, uid } from '../lib/format'
 import { routinePdf } from '../lib/routinePdf'
 import { Button, Card, Confirm, Empty, Field, IconButton, Modal, PageHeader, SearchBox, Tabs } from '../components/ui'
 import { MuscleMap } from '../components/MuscleMap'
+import ExerciseSheet from '../components/ExerciseSheet'
 
 export function useExercises() {
   const { db } = useStore()
@@ -66,6 +67,8 @@ function Send({ routine, onClose }: { routine: Routine; onClose: () => void }) {
   const { find } = useExercises()
   const [sid, setSid] = useState(routine.studentIds[0] ?? '')
   const student = db.students.find((s) => s.id === sid)
+  const [guide, setGuide] = useState(true)
+  const [busy, setBusy] = useState(false)
   const g = db.settings
   const text = [`*${g.gymName}* · ${routine.name}`, ...routine.days.flatMap((d) => ['', `*${d.name}*`, ...d.items.map((i) => `• ${find(i.exerciseId)?.name}: ${i.sets} x ${i.reps}`)])].join('\n')
   const phone = student?.phone.replace(/\D/g, '')
@@ -73,9 +76,10 @@ function Send({ routine, onClose }: { routine: Routine; onClose: () => void }) {
     <Modal title="Pasar rutina" onClose={onClose} footer={<>
       <Button variant="ghost" icon={Copy} onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Texto copiado'), () => toast('No se pudo copiar', 'error'))}>Copiar texto</Button>
       <a className="btn-ghost" target="_blank" rel="noreferrer" href={`https://wa.me/${phone ? '549' + phone : ''}?text=${encodeURIComponent(text)}`}><MessageCircle size={16} />WhatsApp</a>
-      <Button icon={FileDown} onClick={async () => { const ok = await routinePdf(routine, find, { name: g.gymName, teacher: g.teacher, phone: g.phone, logo: g.logo }, student?.name); toast(ok ? 'PDF generado' : 'No se pudo descargar', ok ? 'ok' : 'error') }}>Descargar PDF</Button>
+      <Button icon={FileDown} disabled={busy} onClick={async () => { setBusy(true); const ok = await routinePdf(routine, find, { name: g.gymName, teacher: g.teacher, phone: g.phone, logo: g.logo }, student?.name, guide).catch(() => false); setBusy(false); toast(ok ? 'PDF generado' : 'No se pudo descargar', ok ? 'ok' : 'error') }}>{busy ? 'Armando PDF…' : 'Descargar PDF'}</Button>
     </>}>
       <Field label="Para quién (aparece en el PDF)"><select className="input" value={sid} onChange={(e) => setSid(e.target.value)}><option value="">Sin nombre</option>{db.students.filter((s) => s.status === 'activo' && !s.archived).sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.id} value={s.id}>{s.name}{routine.studentIds.includes(s.id) ? ' · asignada' : ''}</option>)}</select></Field>
+      <label className="mt-3 flex cursor-pointer items-start gap-2"><input type="checkbox" className="mt-1 accent-[#d8141c]" checked={guide} onChange={(e) => setGuide(e.target.checked)} /><span><b>Incluir cómo se hace cada ejercicio</b><span className="block text-mute">Imágenes de inicio y final, pasos y errores a evitar.</span></span></label>
       <p className="mt-3 text-mute">WhatsApp envía el texto. Para mandar el PDF, descargalo y adjuntalo en el chat.</p>
     </Modal>
   )
@@ -93,6 +97,7 @@ function Library() {
   const [muscle, setMuscle] = useState('Todos')
   const [limit, setLimit] = useState(24)
   const [adding, setAdding] = useState(false)
+  const [seeing, setSeeing] = useState<Exercise | null>(null)
   const [f, setF] = useState({ name: '', muscle: 'Pecho' as Muscle, equipment: '', level: 'Inicial' as Level, cue: '' })
   const rows = filterEx(list, q, muscle)
   const save = () => {
@@ -108,12 +113,13 @@ function Library() {
         {rows.slice(0, limit).map((e) => (
           <article key={e.id} className="card lift flex min-w-0 gap-3 p-4">
             <MuscleMap load={{ [e.muscle]: 1 }} className="h-24 shrink-0" />
-            <div className="min-w-0"><h3 className="font-semibold">{e.name}</h3><p className="mt-0.5 text-xs text-mute">{e.muscle} · {e.equipment} · {e.level}{e.custom && ' · Propio'}</p><p className="mt-2 text-xs">{e.cue}</p></div>
+            <div className="min-w-0"><h3 className="font-semibold">{e.name}</h3><p className="mt-0.5 text-xs text-mute">{e.muscle} · {e.equipment} · {e.level}{e.custom && ' · Propio'}</p><p className="mt-2 text-xs">{e.cue}</p><button type="button" className="chip mt-2 !border-brand !text-brand" onClick={() => setSeeing(e)}><Play size={12} />{e.custom ? 'Ver ficha' : 'Ver en 3D'}</button></div>
           </article>
         ))}
       </div>
       {!rows.length && <Card><Empty title="Sin resultados" hint="Probá con otra búsqueda o agregalo como ejercicio propio." /></Card>}
       {rows.length > limit && <div className="text-center"><Button variant="ghost" onClick={() => setLimit(limit + 36)}>Ver más ejercicios</Button></div>}
+      {seeing && <ExerciseSheet exercise={seeing} onClose={() => setSeeing(null)} />}
       {adding && (
         <Modal title="Ejercicio propio" onClose={() => setAdding(false)} footer={<Button onClick={save}>Guardar</Button>}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -135,6 +141,7 @@ function Editor({ initial, onClose }: { initial: Routine; onClose: () => void })
   const [r, setR] = useState<Routine>(() => structuredClone(initial))
   const [day, setDay] = useState(0)
   const [picking, setPicking] = useState(false)
+  const [seeing, setSeeing] = useState<Exercise | null>(null)
   const [q, setQ] = useState(''), [muscle, setMuscle] = useState('Todos')
   const [sq, setSq] = useState('')
   const cur = r.days[day]
@@ -173,7 +180,7 @@ function Editor({ initial, onClose }: { initial: Routine; onClose: () => void })
               {cur.items.map((it, i) => { const e = find(it.exerciseId); return (
                 <li key={i} className="rise rounded-xl border border-line bg-soft/60 p-3">
                   <div className="flex items-center gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand text-xs font-bold text-white">{i + 1}</span><div className="min-w-0"><p className="truncate font-semibold">{e?.name}</p><p className="text-xs text-mute">{e?.muscle} · {e?.equipment}</p></div>
-                    <span className="ml-auto flex"><IconButton icon={ArrowUp} label="Subir" disabled={i === 0} onClick={() => move(i, i - 1)} /><IconButton icon={ArrowDown} label="Bajar" disabled={i === cur.items.length - 1} onClick={() => move(i, i + 1)} /><IconButton icon={X} label="Quitar" onClick={() => setItems(cur.items.filter((_, j) => j !== i))} /></span></div>
+                    <span className="ml-auto flex">{e && <IconButton icon={Play} label="Ver cómo se hace" onClick={() => setSeeing(e)} />}<IconButton icon={ArrowUp} label="Subir" disabled={i === 0} onClick={() => move(i, i - 1)} /><IconButton icon={ArrowDown} label="Bajar" disabled={i === cur.items.length - 1} onClick={() => move(i, i + 1)} /><IconButton icon={X} label="Quitar" onClick={() => setItems(cur.items.filter((_, j) => j !== i))} /></span></div>
                   <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-[80px_110px_100px_1fr]">
                     <Field label="Series"><input className="input num" type="number" min="1" value={it.sets} onChange={(ev) => patch(i, { sets: Number(ev.target.value) })} /></Field>
                     <Field label="Reps"><input className="input" value={it.reps} onChange={(ev) => patch(i, { reps: ev.target.value })} /></Field>
@@ -193,13 +200,15 @@ function Editor({ initial, onClose }: { initial: Routine; onClose: () => void })
           </Card>
         </div>
       </div>
+      {seeing && <ExerciseSheet exercise={seeing} onClose={() => setSeeing(null)} />}
       {picking && (
         <Modal title={`Agregar a ${cur.name}`} onClose={() => setPicking(false)} footer={<Button onClick={() => setPicking(false)}>Listo</Button>}>
           <Filters q={q} setQ={setQ} muscle={muscle} setMuscle={setMuscle} />
           <ul className="mt-3 divide-y divide-line">
             {filterEx(list, q, muscle).slice(0, 60).map((e) => { const n = cur.items.filter((i) => i.exerciseId === e.id).length; return (
               <li key={e.id} className="flex items-center gap-3 py-2"><div className="min-w-0"><p className="font-semibold">{e.name}</p><p className="text-xs text-mute">{e.muscle} · {e.equipment}</p></div>
-                <button type="button" className={`chip ml-auto shrink-0 ${n ? '!border-brand !text-brand' : ''}`} onClick={() => setItems([...cur.items, { exerciseId: e.id, sets: 3, reps: '12', rest: '60 s', note: '' }])}>{n ? `Agregado${n > 1 ? ' ×' + n : ''}` : '+ Agregar'}</button></li>) })}
+                <span className="ml-auto shrink-0"><IconButton icon={Play} label={`Ver cómo se hace ${e.name}`} onClick={() => { setPicking(false); setSeeing(e) }} /></span>
+                <button type="button" className={`chip shrink-0 ${n ? '!border-brand !text-brand' : ''}`} onClick={() => setItems([...cur.items, { exerciseId: e.id, sets: 3, reps: '12', rest: '60 s', note: '' }])}>{n ? `Agregado${n > 1 ? ' ×' + n : ''}` : '+ Agregar'}</button></li>) })}
           </ul>
         </Modal>
       )}

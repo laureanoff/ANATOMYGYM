@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { seed } from './seed'
 import type { DB } from './types'
+import { emailFor, isAdminUser, local, MIN_PASSWORD } from '../lib/auth'
 import { periodOf, REMOTE, TODAY } from '../lib/format'
 
 /* Capa de datos única: sin Supabase guarda la demo en el navegador; con Supabase sincroniza la base. */
@@ -12,7 +13,8 @@ export type ToastKind = 'ok' | 'error'
 export type Status = 'loading' | 'signed-out' | 'denied' | 'error' | 'ready'
 interface Ctx {
   db: DB; update: (fn: (d: DB) => DB) => void; reset: () => void
-  status: Status; signIn: (email: string, password: string) => Promise<string | null>; signOut: () => void
+  status: Status; signIn: (user: string, password: string, keep?: boolean) => Promise<string | null>; signOut: () => void
+  changePassword: (current: string, next: string) => Promise<string | null>
   period: string; setPeriod: (p: string) => void
   toast: (msg: string, kind?: ToastKind) => void; toasts: { id: number; msg: string; kind: ToastKind }[]
 }
@@ -21,7 +23,7 @@ export const useStore = () => useContext(C)
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB>(() => (REMOTE ? emptyDb() : load()))
-  const [status, setStatus] = useState<Status>(REMOTE ? 'loading' : 'ready')
+  const [status, setStatus] = useState<Status>(REMOTE ? 'loading' : local.logged() ? 'ready' : 'signed-out')
   const [period, setPeriod] = useState(TODAY.slice(0, 7))
   const [toasts, setToasts] = useState<Ctx['toasts']>([])
   const current = useRef(db)
@@ -67,16 +69,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [put, refresh, toast])
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (user: string, password: string, keep = false) => {
+    const wrong = 'Usuario o contraseña incorrectos.'
+    if (!REMOTE) {
+      if (!isAdminUser(user) || !(await local.check(password))) return wrong
+      local.start(keep); setStatus('ready'); return null
+    }
     const { supabase } = await import('./remote')
-    const { error } = await supabase().auth.signInWithPassword({ email, password })
-    if (error) return error.status === 400 ? 'Email o contraseña incorrectos.' : 'No se pudo conectar. Probá de nuevo.'
+    const { error } = await supabase().auth.signInWithPassword({ email: emailFor(user), password })
+    if (error) return error.status === 400 ? wrong : 'No se pudo conectar. Probá de nuevo.'
     setStatus('loading'); await refresh(); return null
   }, [refresh])
-  const signOut = useCallback(async () => { const { supabase } = await import('./remote'); await supabase().auth.signOut(); put(emptyDb()); setStatus('signed-out') }, [put])
+  const signOut = useCallback(async () => {
+    if (!REMOTE) { local.end(); setStatus('signed-out'); return }
+    const { supabase } = await import('./remote'); await supabase().auth.signOut(); put(emptyDb()); setStatus('signed-out')
+  }, [put])
+  const changePassword = useCallback(async (old: string, next: string) => {
+    if (next.length < MIN_PASSWORD) return `La contraseña nueva necesita al menos ${MIN_PASSWORD} caracteres.`
+    if (next === old) return 'La contraseña nueva tiene que ser distinta.'
+    if (!REMOTE) {
+      if (!(await local.check(old))) return 'La contraseña actual no es correcta.'
+      await local.change(next); return null
+    }
+    const { supabase } = await import('./remote')
+    const { data } = await supabase().auth.getUser()
+    if (!data.user?.email) return 'Volvé a iniciar sesión.'
+    const check = await supabase().auth.signInWithPassword({ email: data.user.email, password: old })
+    if (check.error) return 'La contraseña actual no es correcta.'
+    const { error } = await supabase().auth.updateUser({ password: next })
+    return error ? 'No se pudo cambiar la contraseña. Probá con otra.' : null
+  }, [])
   const reset = useCallback(() => { try { localStorage.removeItem(KEY) } catch { /* idem */ } put(seed()) }, [put])
 
-  const value = useMemo<Ctx>(() => ({ db, update, reset, status, signIn, signOut, period, setPeriod, toast, toasts }), [db, update, reset, status, signIn, signOut, period, toast, toasts])
+  const value = useMemo<Ctx>(() => ({ db, update, reset, status, signIn, signOut, changePassword, period, setPeriod, toast, toasts }), [db, update, reset, status, signIn, signOut, changePassword, period, toast, toasts])
   return <C.Provider value={value}>{children}</C.Provider>
 }
 
