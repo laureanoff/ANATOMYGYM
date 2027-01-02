@@ -16,15 +16,16 @@ npm run build    # producción (Vercel detecta Vite automáticamente)
 ## Reglas de negocio
 - Una sola cuota por alumno y mes; los pagos se acumulan contra ella.
 - Ingresos = pagos de cuotas + ingresos manuales (sin doble registro).
-- Sin claves de Supabase es una demo. Con claves pide login y guarda en la base.
+- Usuario `PROFE` o `ADMIN`. Sin claves de Supabase es una demo: la contraseña inicial es `anatomy2026`, vale solo en ese navegador y se cambia en Configuración. Con claves, la valida el servidor.
+- Cada ejercicio tiene ficha y animación 3D (`src/three/`, `src/data/guides.ts`).
 
 ## Conectar Supabase
 1. Crear un proyecto (región São Paulo).
 2. SQL Editor: pegar y ejecutar `supabase/instalar.sql` (tablas, permisos, planes y ejercicios).
-3. Authentication → Users → Add user: el email y la contraseña de la profesora (marcar "Auto Confirm User").
-4. SQL Editor, con ese email:
+3. Authentication → Users → Add user: email `profe@anatomyfitness.app` y una contraseña inicial (marcar "Auto Confirm User"). En la app se entra como `PROFE` o `ADMIN`; después se cambia desde Configuración. Si se olvida, se resetea desde Supabase.
+4. SQL Editor:
    ```sql
-   update profiles set role = 'admin' where id = (select id from auth.users where email = 'EMAIL');
+   update profiles set role = 'admin' where id = (select id from auth.users where email = 'profe@anatomyfitness.app');
    ```
 5. Authentication → Sign In / Providers: desactivar "Allow new users to sign up".
 6. Project Settings → API: copiar la URL y la clave pública (anon / publishable).

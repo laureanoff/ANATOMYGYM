@@ -71,8 +71,8 @@ export default function App() {
       <div className={`flex items-center gap-3 border-t border-white/10 pt-3 ${mini ? 'justify-center' : 'px-1'}`}>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#d8141c] text-xs font-bold">{db.settings.teacher.slice(0, 2).toUpperCase()}</span>
         {!mini && <div className="min-w-0 leading-tight"><p className="truncate font-semibold">{db.settings.teacher}</p><p className="text-xs text-white/50">Administradora</p></div>}
-        {REMOTE && <button type="button" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={signOut} className="ml-auto rounded-lg p-2 text-white/60 hover:bg-white/10 hover:text-white"><LogOut size={16} /></button>}
-      </div>
+        </div>
+      <button type="button" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={signOut} className={`mt-2 flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 font-medium text-white/60 transition hover:bg-white/10 hover:text-white ${mini ? 'justify-center' : ''}`}><LogOut size={18} />{!mini && 'Cerrar sesión'}</button>
     </div>
   )
 
